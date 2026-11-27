@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Painel de CNPJs</title>
+<style>
+  :root { --bg:#f5f6f8; --card:#fff; --tx:#1c2430; --mut:#6b7686; --bd:#e2e6ec; --ac:#2457d6; --ok:#177a3c; --warn:#a15c00; --bad:#b3261e; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#12161c; --card:#1b212a; --tx:#e6eaf0; --mut:#8e9aab; --bd:#2b3340; --ac:#6b95ff; --ok:#4cc38a; --warn:#e0a040; --bad:#ff7b72; } }
+  * { box-sizing:border-box } body { margin:0; font:14px/1.45 system-ui,sans-serif; background:var(--bg); color:var(--tx) }
+  header { padding:16px 24px; display:flex; gap:16px; align-items:baseline; flex-wrap:wrap }
+  h1 { font-size:18px; margin:0 } .mut { color:var(--mut); font-size:12px }
+  main { padding:0 24px 32px; max-width:1200px; margin:auto }
+  .cards { display:grid; grid-template-columns:repeat(auto-fit,minmax(130px,1fr)); gap:10px; margin-bottom:16px }
+  .card { background:var(--card); border:1px solid var(--bd); border-radius:8px; padding:10px 14px }
+  .card b { display:block; font-size:22px } .card span { color:var(--mut); font-size:12px }
+  .bar { display:flex; gap:8px; margin-bottom:12px; flex-wrap:wrap }
+  input, select, button { font:inherit; padding:8px 10px; border:1px solid var(--bd); border-radius:6px; background:var(--card); color:var(--tx) }
+  input[type=search] { flex:1; min-width:220px } button { cursor:pointer } button:hover { border-color:var(--ac) }
+  button.pri { background:var(--ac); color:#fff; border-color:var(--ac) }
+  table { width:100%; border-collapse:collapse; background:var(--card); border:1px solid var(--bd); border-radius:8px; overflow:hidden }
+  th, td { text-align:left; padding:8px 12px; border-bottom:1px solid var(--bd); white-space:nowrap }
+  td.rs { white-space:normal } th { font-size:12px; color:var(--mut); font-weight:600 }
+  tbody tr { cursor:pointer } tbody tr:hover { background:color-mix(in srgb,var(--ac) 8%,transparent) }
+  .tag { font-size:11px; padding:2px 7px; border-radius:10px; border:1px solid var(--bd) }
+  .Ativa { color:var(--ok); border-color:var(--ok) } .Baixada,.Inapta,.Suspensa,.Nula { color:var(--bad); border-color:var(--bad) }
+  .nf { color:var(--warn); border-color:var(--warn) }
+  .pg { display:flex; gap:8px; align-items:center; justify-content:flex-end; margin-top:10px }
+  dialog { border:1px solid var(--bd); border-radius:10px; background:var(--card); color:var(--tx); width:min(760px,94vw); max-height:88vh; padding:0 }
+  dialog::backdrop { background:rgba(0,0,0,.45) } .dh { display:flex; justify-content:space-between; padding:14px 18px; border-bottom:1px solid var(--bd) }
+  .db { padding:14px 18px; overflow:auto; max-height:70vh } dl { display:grid; grid-template-columns:150px 1fr; gap:6px 12px; margin:0 0 14px }
+  dt { color:var(--mut) } dd { margin:0 } pre { background:var(--bg); padding:10px; border-radius:6px; overflow:auto; font-size:12px }
+  #msg { color:var(--bad); margin:8px 0 }
+</style>
+</head>
+<body>
+<header>
+  <h1>Painel de CNPJs — fornecedores</h1>
+  <span class="mut" id="sync"></span>
+  <button id="tk" class="mut" title="Token da API" style="margin-left:auto">Token</button>
+</header>
+<main>
+  <div class="cards" id="cards"></div>
+  <form class="bar" id="f">
+    <input type="search" id="q" placeholder="Buscar por CNPJ (parte) ou razão social" autofocus>
+    <select id="sit"><option value="">Todas as situações</option></select>
+    <select id="simples" title="Simples Nacional"><option value="">Simples: todos</option><option value="sim">Simples: sim</option><option value="nao">Simples: não</option></select>
+    <select id="ibs" title="Opção IBS"><option value="">IBS: todos</option><option value="com">IBS: com opção</option><option value="sem">IBS: sem opção</option><option value="pendente">IBS: não consultado</option></select>
+    <select id="cbs" title="Opção CBS"><option value="">CBS: todos</option><option value="com">CBS: com opção</option><option value="sem">CBS: sem opção</option><option value="pendente">CBS: não consultado</option></select>
+    <button class="pri">Buscar</button>
+  </form>
+  <div id="msg"></div>
+  <table>
+    <thead><tr><th>CNPJ</th><th>Razão social</th><th>Tipo</th><th>Situação</th><th>Simples</th><th>MEI</th><th>IBS</th><th>CBS</th><th title="Última consulta (base CNPJ ou CNPJá)">Atualizado em</th></tr></thead>
+    <tbody id="rows"></tbody>
+  </table>
+  <div class="pg"><span class="mut" id="info"></span><button id="prev">←</button><button id="next">→</button></div>
+</main>
+<dialog id="dlg"><div class="dh"><b id="dt"></b><button id="close">Fechar</button></div><div class="db" id="dbody"></div></dialog>
+
+<script>
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const fmt = c => c.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, "$1.$2.$3/$4-$5");
+const yn = v => v === true ? "Sim" : v === false ? "Não" : "—";
+let page = 1, size = 50, total = 0;
+
+async function api(path) {
+  const t = localStorage.getItem("painel_token");
+  const r = await fetch(path, t ? { headers: { Authorization: "Bearer " + t } } : {});
+  if (r.status === 401 || r.status === 403) { $("#msg").textContent = "Acesso negado: informe o token no botão “Token”."; throw new Error("auth"); }
+  if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || r.statusText);
+  $("#msg").textContent = ""; return r.json();
+}
+
+async function resumo() {
+  const d = await api("/api/painel/resumo");
+  $("#cards").innerHTML = [["Total", d.total], ["Encontrados", d.encontrados], ["Matrizes", d.matrizes], ["Simples Nacional", d.simples_nacional], ["MEI", d.mei]]
+    .map(([k, v]) => `<div class="card"><b>${v.toLocaleString("pt-BR")}</b><span>${k}</span></div>`).join("");
+  const sel = $("#sit"), cur = sel.value;
+  sel.innerHTML = '<option value="">Todas as situações</option>' + d.situacoes.map(s => `<option ${s.situacao === cur ? "selected" : ""} value="${esc(s.situacao)}">${esc(s.situacao)} (${s.qtd})</option>`).join("");
+  const u = d.ultima_sincronizacao;
+  $("#sync").textContent = u ? `Última sincronização: ${new Date(u.inicio).toLocaleString("pt-BR")} — ${u.status}, ${u.novos ?? 0} novos` + (u.erros ? `, ${u.erros} erros` : "") : "Nenhuma sincronização ainda";
+}
+
+async function lista() {
+  const p = new URLSearchParams({ q: $("#q").value, situacao: $("#sit").value, simples: $("#simples").value, ibs: $("#ibs").value, cbs: $("#cbs").value, page, size });
+  const d = await api("/api/painel/cnpjs?" + p); total = d.total;
+  $("#rows").innerHTML = d.items.map(i => `<tr data-c="${i.cnpj}">
+    <td>${fmt(i.cnpj)}</td><td class="rs">${esc(i.razao_social) || '<span class="mut">—</span>'}</td>
+    <td>${i.matriz === null ? "—" : i.matriz ? "Matriz" : "Filial"}</td>
+    <td><span class="tag ${i.encontrado ? esc(i.situacao) : "nf"}">${i.encontrado ? esc(i.situacao || "—") : "Não encontrado"}</span></td>
+    <td>${yn(i.simples_nacional)}</td><td>${yn(i.mei)}</td><td class="rs">${esc(i.opcao_ibs) || "—"}</td><td class="rs">${esc(i.opcao_cbs) || "—"}</td><td>${i.atualizado_em ? new Date(i.atualizado_em).toLocaleDateString("pt-BR") : "—"}</td></tr>`).join("") || '<tr><td colspan="9" class="mut">Nenhum resultado.</td></tr>';
+  const pages = Math.max(1, Math.ceil(total / size));
+  $("#info").textContent = `${total.toLocaleString("pt-BR")} resultado(s) — página ${page}/${pages}`;
+  $("#prev").disabled = page <= 1; $("#next").disabled = page >= pages;
+}
+
+async function detalhe(c) {
+  const d = await api("/api/painel/cnpjs/" + c);
+  $("#dt").textContent = `${fmt(d.cnpj)} — ${d.razao_social || "não encontrado"}`;
+  $("#dbody").innerHTML = `<dl>
+    <dt>Razão social</dt><dd>${esc(d.razao_social) || "—"}</dd><dt>Tipo</dt><dd>${d.matriz === null ? "—" : d.matriz ? "Matriz" : "Filial"}</dd>
+    <dt>Situação</dt><dd>${esc(d.situacao) || "—"}</dd><dt>Simples Nacional</dt><dd>${yn(d.simples_nacional)}</dd><dt>MEI</dt><dd>${yn(d.mei)}</dd>
+    <dt>Opção IBS</dt><dd>${esc(d.opcao_ibs) || "—"}</dd><dt>Opção CBS</dt><dd>${esc(d.opcao_cbs) || "—"}</dd><dt>CNPJá consultado em</dt><dd>${d.cnpja_consultado_em ? new Date(d.cnpja_consultado_em).toLocaleString("pt-BR") : "não consultado"}</dd>
+    <dt>Consultado em</dt><dd>${d.consultado_em ? new Date(d.consultado_em).toLocaleString("pt-BR") : "—"}</dd></dl>
+    <b>Dados completos</b><pre>${esc(d.dados_completos ? JSON.stringify(d.dados_completos, null, 2) : "Sem dados — CNPJ não localizado na base da Receita carregada.")}</pre>
+    ${d.dados_cnpja ? `<b>Dados CNPJá</b><pre>${esc(JSON.stringify(d.dados_cnpja, null, 2))}</pre>` : ""}`;
+  $("#dlg").showModal();
+}
+
+$("#f").onsubmit = e => { e.preventDefault(); page = 1; lista().catch(() => {}); };
+["#sit", "#simples", "#ibs", "#cbs"].forEach(id => $(id).onchange = () => { page = 1; lista().catch(() => {}); });
+$("#prev").onclick = () => { page--; lista(); }; $("#next").onclick = () => { page++; lista(); };
+$("#rows").onclick = e => { const tr = e.target.closest("tr[data-c]"); if (tr) detalhe(tr.dataset.c).catch(() => {}); };
+$("#close").onclick = () => $("#dlg").close();
+$("#tk").onclick = () => { const t = prompt("Token da API (deixe vazio para remover):", localStorage.getItem("painel_token") || ""); if (t === null) return; t ? localStorage.setItem("painel_token", t) : localStorage.removeItem("painel_token"); resumo().then(lista).catch(() => {}); };
+resumo().then(lista).catch(() => {});
+</script>
+</body>
+</html>

@@ -1,0 +1,53 @@
+# API de consulta de CNPJ + painel + sincronizações.
+#
+#   docker compose up -d --build
+#   Painel: http://localhost:8080/painel     Docs da API: http://localhost:8080/docs
+#
+# O PostgreSQL com os dados da Receita (carregado pelo projeto cnpj-data-pipeline) fica FORA deste compose.
+# Dentro dos containers, "localhost" é o próprio container: por isso o banco do host é acessado via
+# host.docker.internal. Para outro endereço, defina DOCKER_DATABASE_URL no .env.
+
+x-common: &common
+  image: api-consulta-cnpj:local
+  env_file: .env
+  environment:
+    DATABASE_URL: ${DOCKER_DATABASE_URL:-postgres://postgres:postgres@host.docker.internal:5435/cnpj}
+    TZ: ${SYNC_TZ:-America/Sao_Paulo}
+  extra_hosts:
+    - "host.docker.internal:host-gateway"
+  restart: unless-stopped
+
+services:
+  api-consulta-cnpj:
+    <<: *common
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+      args:
+        NGROK_ENABLED: ${NGROK_ENABLED:-false}
+        NGROK_AUTH_TOKEN: ${NGROK_AUTH_TOKEN:-}
+    container_name: api-consulta-cnpj
+    command: >
+      bash -c "if [ \"$$NGROK_ENABLED\" = \"true\" ] && [ -n \"$$NGROK_AUTH_TOKEN\" ]; then
+      ngrok http --url=$${NGROK_URL:-} $${API_PORT:-8080} & fi;
+      uvicorn app.server:app --host 0.0.0.0 --port $${API_PORT:-8080} --workers $${API_WORKERS:-2}"
+    ports:
+      - "${API_PORT:-8080}:${API_PORT:-8080}"
+
+  # Sincronização diária (SYNC_HOUR, padrão 06:00): CNPJs do seu banco de origem -> dados da Receita.
+  # Manual: docker exec cnpj-sync python -m app.sync.receita --once
+  cnpj-sync:
+    <<: *common
+    container_name: cnpj-sync
+    command: python -m app.sync.receita
+    depends_on: [api-consulta-cnpj]
+
+  # Consulta mensal à CNPJá (opção IBS/CBS) — CONSOME CRÉDITO. Não consulta nada ao subir.
+  #   docker exec cnpja-sync python -m app.sync.cnpja --dry-run          # só conta a fila
+  #   docker exec cnpja-sync python -m app.sync.cnpja --once --limit 20  # teste pequeno
+  #   docker exec -d cnpja-sync python -m app.sync.cnpja --once          # carga completa
+  cnpja-sync:
+    <<: *common
+    container_name: cnpja-sync
+    command: python -m app.sync.cnpja
+    depends_on: [api-consulta-cnpj]
