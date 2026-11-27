@@ -19,6 +19,7 @@ from psycopg2.extras import Json
 from app.config import config
 from app.query import EMPRESA
 from app.sync.convert import cnpj_valido
+from app.sync.hooks import run_post_sync_hooks
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 log = logging.getLogger("sync")
@@ -232,6 +233,7 @@ def main() -> None:
             run_sync()
         except Exception:
             log.exception("Sincronização abortada")
+        run_post_sync_hooks()  # ganchos opcionais (POST_SYNC_HOOKS)
 
     safe_run()
     if args.once:

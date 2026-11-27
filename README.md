@@ -103,6 +103,11 @@ Consulta, **uma vez por mês**, os CNPJs ativos do Simples Nacional que não sã
   **mesmo formato JSON** da base da Receita (`app/sync/convert.py`); quando a Receita publicar o CNPJ, o sync
   diário substitui esses dados. CNPJs com dígito verificador inválido nunca são enviados à API.
 
+### Ganchos (opcional)
+Com `POST_SYNC_HOOKS=meu_modulo:minha_funcao`, a função é chamada sem argumentos ao fim da rotina diária e da
+rotina da CNPJá (útil para exportar os dados para outro sistema). Uma falha no gancho é só registrada no log.
+Veja [`app/sync/hooks.py`](app/sync/hooks.py).
+
 ## API
 
 | Rota | Descrição |

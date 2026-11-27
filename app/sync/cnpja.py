@@ -27,6 +27,7 @@ from psycopg2.extras import Json
 
 from app.config import config
 from app.sync.convert import Lookups, cnpj_valido, to_pipeline_format
+from app.sync.hooks import run_post_sync_hooks
 from app.sync.receita import ensure_schema
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
@@ -308,9 +309,13 @@ def main() -> None:
     args = ap.parse_args()
     if args.fill_missing:
         fill_missing(args.dry_run)
+        if not args.dry_run:
+            run_post_sync_hooks()
         return
     if args.once or args.dry_run:
         run(args.limit, args.dry_run)
+        if not args.dry_run:
+            run_post_sync_hooks()
         return
     # Serviço: não consulta nada ao subir. Todo dia às RUN_HOUR confere se este mês já foi concluído;
     # se não (ou se ficou parcial/interrompido), roda de novo — só com os CNPJs que faltam.
@@ -327,6 +332,7 @@ def main() -> None:
                 run()
         except BaseException:
             log.exception("Execução da CNPJá abortada")
+        run_post_sync_hooks()  # ganchos opcionais (POST_SYNC_HOOKS)
 
 
 if __name__ == "__main__":
